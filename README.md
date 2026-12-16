@@ -46,8 +46,10 @@ signature, reads the IP address and browser Clerk recorded for the session, and
 sends them to LoginLlama with the user's ID and primary email. It gets back a
 score from 0 to 10 and reason codes such as `known_tor_exit_node`,
 `known_vpn`, `impossible_travel_detected`, `new_login_location` and
-`known_bot`. At 8 or above it revokes the session, which signs the user out on
-their next request.
+`known_bot`, and a `recommended_action`. When it says `deny` (8 and above) the
+handler revokes the session, which signs the user out on their next request.
+It also sends a SHA-256 hash of the session id, so later events can be joined
+to the sign-in.
 
 Every sign-in shows up in the
 [dashboard](https://loginllama.app/account/dashboard?utm_source=npm&utm_medium=readme&utm_campaign=clerk-loginllama) with its score and
@@ -68,12 +70,15 @@ loginLlamaWebhook({
   apiKey: process.env.LOGINLLAMA_API_KEY, // the default
   clerkSecretKey: process.env.CLERK_SECRET_KEY, // the default
   signingSecret: process.env.CLERK_WEBHOOK_SIGNING_SECRET, // the default
-  blockAt: 8 // revoke at this score or above
+  stepUp: 'keep', // or 'revoke' for a score of 6 or 7
+  blockAt: undefined // set a score to revoke at instead of following LoginLlama
 });
 ```
 
-Start at 8 and lower it once you have watched real scores for a week.
-LoginLlama marks anything above 5 as risky.
+By default the handler follows LoginLlama's `recommended_action`: it revokes
+`deny` and keeps the rest. For a score of 6 or 7 LoginLlama recommends a step
+up. With `stepUp: 'revoke'` the user is signed out and signs in again, through
+Clerk's second factor if they have one.
 
 ## Requirements
 
