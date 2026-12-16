@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { beforeEach, test } from 'node:test';
 
 const SIGNING_SECRET =
@@ -48,6 +48,7 @@ const user = {
 
 // Stands in for both the Clerk Backend API and the LoginLlama API.
 let score: number | 'down' | 'error' = 0;
+let action: string | undefined;
 let calls: { url: string; body?: string }[] = [];
 let source: string | null = null;
 globalThis.fetch = async (input, init) => {
@@ -58,7 +59,13 @@ globalThis.fetch = async (input, init) => {
     if (score === 'down') throw new TypeError('fetch failed');
     if (score === 'error') return new Response('{}', { status: 500 });
     return Response.json({
-      data: { attributes: { risk_score: score, risk_codes: [] } }
+      data: {
+        attributes: {
+          risk_score: score,
+          risk_codes: [],
+          ...(action ? { recommended_action: action } : {})
+        }
+      }
     });
   }
   if (url.endsWith('/v1/sessions/sess_123')) return Response.json(session);
@@ -104,7 +111,31 @@ const revoked = () => calls.some((c) => c.url.endsWith('/revoke'));
 
 beforeEach(() => {
   score = 0;
+  action = undefined;
   calls = [];
+});
+
+test('revokes a session the API says to deny', async () => {
+  score = 7;
+  action = 'deny';
+  await handler(signedWebhook('session.created'));
+  assert.equal(revoked(), true);
+});
+
+test('keeps a step-up session by default, and revokes it when asked', async () => {
+  score = 6;
+  action = 'step_up';
+  await handler(signedWebhook('session.created'));
+  assert.equal(revoked(), false);
+
+  const strict = loginLlamaWebhook({
+    apiKey: 'test-key',
+    clerkSecretKey: 'sk_test_example',
+    signingSecret: SIGNING_SECRET,
+    stepUp: 'revoke'
+  });
+  await strict(signedWebhook('session.created'));
+  assert.equal(revoked(), true);
 });
 
 test('scores the session with the IP, browser and email Clerk recorded', async () => {
@@ -117,7 +148,8 @@ test('scores the session with the IP, browser and email Clerk recorded', async (
     email_address: 'ada@example.test',
     ip_address: '203.0.113.42',
     user_agent: 'Chrome 141.0.0.0',
-    authentication_outcome: 'success'
+    authentication_outcome: 'success',
+    session_id: createHash('sha256').update('sess_123').digest('hex')
   });
   assert.equal(revoked(), false);
 });

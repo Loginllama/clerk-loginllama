@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createClerkClient } from '@clerk/backend';
 import { verifyWebhook } from '@clerk/backend/webhooks';
 
@@ -9,14 +10,34 @@ export type LoginLlamaWebhookOptions = {
   /** Defaults to `process.env.CLERK_WEBHOOK_SIGNING_SECRET`. */
   signingSecret?: string;
   /**
-   * Revoke the session at this score or above (0 to 10). LoginLlama calls
-   * anything over 5 risky; 8 revokes only the clearest cases while you watch
-   * real scores in the dashboard.
+   * Revoke the session at this score or above (0 to 10), instead of
+   * following LoginLlama's `recommended_action`, which revokes at 8 and up.
    */
   blockAt?: number;
+  /**
+   * What to do when LoginLlama recommends a step up (a score of 6 or 7).
+   * 'keep' (the default) keeps the session, and LoginLlama emails the user.
+   * 'revoke' signs them out, so they sign in again with Clerk's second
+   * factor or an emailed code.
+   */
+  stepUp?: 'keep' | 'revoke';
 };
 
-type LoginCheck = { risk_score: number; risk_codes: string[] };
+type Action = 'allow' | 'step_up' | 'deny';
+type LoginCheck = {
+  risk_score: number;
+  risk_codes: string[];
+  recommended_action?: Action;
+};
+
+// The API's ladder, for an API too old to send recommended_action.
+const actionFor = (result: LoginCheck): Action =>
+  result.recommended_action ??
+  (result.risk_score >= 8
+    ? 'deny'
+    : result.risk_score >= 6
+      ? 'step_up'
+      : 'allow');
 
 const CHECK_URL = 'https://loginllama.app/api/v1/login/check';
 
@@ -29,7 +50,8 @@ export const loginLlamaWebhook = ({
   apiKey = process.env.LOGINLLAMA_API_KEY,
   clerkSecretKey = process.env.CLERK_SECRET_KEY,
   signingSecret = process.env.CLERK_WEBHOOK_SIGNING_SECRET,
-  blockAt = 8
+  blockAt,
+  stepUp = 'keep'
 }: LoginLlamaWebhookOptions = {}) => {
   if (!apiKey) {
     throw new Error(
@@ -87,10 +109,19 @@ export const loginLlamaWebhook = ({
       user_agent: [activity?.browserName, activity?.browserVersion]
         .filter(Boolean)
         .join(' '),
-      authentication_outcome: 'success'
+      authentication_outcome: 'success',
+      // Hashed, so later events can join this sign-in without us holding a
+      // session id that Clerk's API would accept.
+      session_id: createHash('sha256').update(session.id).digest('hex')
     });
 
-    if (result && result.risk_score >= blockAt) {
+    const action = result && actionFor(result);
+    const revoke =
+      result &&
+      (blockAt === undefined
+        ? action === 'deny' || (action === 'step_up' && stepUp === 'revoke')
+        : result.risk_score >= blockAt);
+    if (revoke) {
       await clerk.sessions.revokeSession(session.id);
       return new Response('revoked');
     }
