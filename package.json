@@ -34,7 +34,7 @@
   "homepage": "https://loginllama.app/for-clerk",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joshghent/clerk-loginllama.git"
+    "url": "git+https://github.com/Loginllama/clerk-loginllama.git"
   },
   "license": "MIT",
   "engines": {
