@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/Loginllama/clerk-loginllama/compare/clerk-loginllama-v1.0.1...clerk-loginllama-v1.1.0) (2026-12-18)
+
+
+### Features
+
+* follow recommended_action, and send the session hash ([#14](https://github.com/Loginllama/clerk-loginllama/issues/14)) ([cf4540e](https://github.com/Loginllama/clerk-loginllama/commit/cf4540ed898b799703577c30a9b9c16f44d639f0))
+
 ## [1.0.1](https://github.com/Loginllama/clerk-loginllama/compare/clerk-loginllama-v1.0.0...clerk-loginllama-v1.0.1) (2026-11-24)
 
 
